@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-export const VERSION = '0.10';
+export const VERSION = '0.11';
 
 export const DEFAULTS = {
   id: 'lokacija',
@@ -41,6 +41,13 @@ export function loadGLB(src) {
   });
 }
 
+export function basisQuaternion(obj) {
+  const q = new THREE.Quaternion();
+  if (!obj.basis) return q;
+  const v = (a) => new THREE.Vector3().fromArray(a);
+  return q.setFromRotationMatrix(new THREE.Matrix4().makeBasis(v(obj.basis.right), v(obj.basis.up), v(obj.basis.out)));
+}
+
 // Model postavi tako, da je sredisce njegovega podnozja v izhodiscu, in ga umeri na zeleno visino.
 export function fitModel(model, obj) {
   const holder = new THREE.Group();
@@ -53,8 +60,10 @@ export function fitModel(model, obj) {
   model.position.sub(new THREE.Vector3(c.x, box.min.y, c.z));
   holder.scale.setScalar(k);
   holder.position.fromArray(obj.position);
-  // wallMount: model lezi na steni, njegova os navzgor kaze iz stene proti gledalcu (+z).
-  holder.rotation.set(obj.wallMount ? Math.PI / 2 : 0, THREE.MathUtils.degToRad(obj.rotationYDeg || 0), 0);
+  // basis: usmeritev stene v koordinatah tarce (right, up, out), izracunana iz bezisc fotografije (scripts/wall_pose.py).
+  // wallMount: model lezi na steni, njegova os navzgor kaze iz stene (out).
+  holder.quaternion.copy(basisQuaternion(obj)).multiply(new THREE.Quaternion().setFromEuler(
+    new THREE.Euler(obj.wallMount ? Math.PI / 2 : 0, THREE.MathUtils.degToRad(obj.rotationYDeg || 0), 0)));
   holder.userData.sizeM = size.clone().multiplyScalar(k);
   return holder;
 }
@@ -86,10 +95,12 @@ export async function buildContent(cfg, sources) {
   if (Array.isArray(cfg.object.plinth)) {
     const [pw, ph, pd] = cfg.object.plinth;
     const pl = new THREE.Mesh(new THREE.BoxGeometry(pw, ph, pd), new THREE.MeshStandardMaterial({ color: 0xe4e1da, roughness: 0.9 }));
-    pl.position.set(cfg.object.position[0], cfg.object.position[1], cfg.object.position[2] + pd / 2);
+    const out = new THREE.Vector3().fromArray(cfg.object.basis ? cfg.object.basis.out : [0, 0, 1]);
+    pl.quaternion.copy(basisQuaternion(cfg.object));
+    pl.position.fromArray(cfg.object.position).addScaledVector(out, pd / 2);
     pl.name = 'podstavek';
     g.add(pl);
-    if (cfg.object.wallMount) holder.position.z += pd;
+    if (cfg.object.wallMount) holder.position.addScaledVector(out, pd);
   }
   if (sources.occluder) {
     const occ = makeOccluder(await loadGLB(sources.occluder));

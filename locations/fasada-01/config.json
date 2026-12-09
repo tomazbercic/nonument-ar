@@ -16,13 +16,35 @@
   "object": {
     "model": "model.glb",
     "position": [
-      3.7,
-      -2.5,
-      0.2
+      4.665,
+      -1.929,
+      0.839
     ],
     "rotationYDeg": 0,
-    "heightM": 5
+    "heightM": 3.2,
+    "basis": {
+      "right": [
+        0.7115,
+        -0.1256,
+        -0.6914
+      ],
+      "up": [
+        -0.0063,
+        0.9827,
+        -0.185
+      ],
+      "out": [
+        0.7027,
+        0.1359,
+        0.6984
+      ]
+    }
   },
   "occluder": null,
-  "hideBehindWall": false
+  "hideBehindWall": false,
+  "viewpoint": [
+    4.05,
+    -6.16,
+    18.31
+  ]
 }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { $, VERSION, loadConfig, buildContent, buildSurroundings, addLights, targetOutline, deviceQuaternion, holdMatrix } from './common.js?v=0.10';
+import { $, VERSION, loadConfig, buildContent, buildSurroundings, addLights, targetOutline, deviceQuaternion, holdMatrix } from './common.js?v=0.11';
 
 const qs = new URLSearchParams(location.search);
 const id = qs.get('id');
@@ -244,6 +244,12 @@ async function startPreview(cfg, base) {
   camera.position.set(reach * 0.9, reach * 0.35, reach * 1.6);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.target.copy(content.getObjectByName('objekt').position).multiplyScalar(0.5);
+  if (Array.isArray(cfg.viewpoint)) {
+    // stojisce fotografije: od tod se objekt in fasada perspektivno ujemata
+    camera.position.fromArray(cfg.viewpoint);
+    controls.target.copy(content.getObjectByName('objekt').position);
+    camera.fov = 32; camera.updateProjectionMatrix();
+  }
   controls.update();
   const resize = () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
   addEventListener('resize', resize); resize();
@@ -253,7 +259,7 @@ async function startPreview(cfg, base) {
   $('#gear').style.display = 'none';
   statusEl.textContent = 'Predogled: tarča, tla in objekt. Vleci za vrtenje.';
   api.state = 'preview';
-  Object.assign(api, { content, scene });
+  Object.assign(api, { content, scene, camera, controls });
 }
 
 main();
