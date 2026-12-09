@@ -1,0 +1,34 @@
+{
+  "id": "fasada-02",
+  "name": "Fasada 02: podstavek na oknu",
+  "description": "Preizkusna točka. Podstavek prekriva veliko okno na desni strani vogala, objekt štrli iz fasade.",
+  "hint": "vogal stavbe",
+  "target": {
+    "mind": "target.mind",
+    "image": "target.jpg",
+    "count": 1,
+    "widthM": 18.5,
+    "aspect": 0.591743119266055,
+    "px": 1090,
+    "centerHeightM": 12,
+    "kind": "photo"
+  },
+  "object": {
+    "model": "model.glb",
+    "position": [
+      3.73,
+      -0.38,
+      0
+    ],
+    "rotationYDeg": 90,
+    "heightM": 4,
+    "wallMount": true,
+    "plinth": [
+      2.9,
+      4.3,
+      0.3
+    ]
+  },
+  "occluder": null,
+  "hideBehindWall": false
+}

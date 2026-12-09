@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-export const VERSION = '0.8';
+export const VERSION = '0.9';
 
 export const DEFAULTS = {
   id: 'lokacija',
@@ -53,7 +53,8 @@ export function fitModel(model, obj) {
   model.position.sub(new THREE.Vector3(c.x, box.min.y, c.z));
   holder.scale.setScalar(k);
   holder.position.fromArray(obj.position);
-  holder.rotation.y = THREE.MathUtils.degToRad(obj.rotationYDeg || 0);
+  // wallMount: model lezi na steni, njegova os navzgor kaze iz stene proti gledalcu (+z).
+  holder.rotation.set(obj.wallMount ? Math.PI / 2 : 0, THREE.MathUtils.degToRad(obj.rotationYDeg || 0), 0);
   holder.userData.sizeM = size.clone().multiplyScalar(k);
   return holder;
 }
@@ -81,6 +82,15 @@ export async function buildContent(cfg, sources) {
   const holder = fitModel(model, cfg.object);
   holder.name = 'objekt';
   g.add(holder);
+  // plinth [sirina, visina, globina] v metrih: plosca na steni s srediscem v polozaju objekta (npr. cez okno).
+  if (Array.isArray(cfg.object.plinth)) {
+    const [pw, ph, pd] = cfg.object.plinth;
+    const pl = new THREE.Mesh(new THREE.BoxGeometry(pw, ph, pd), new THREE.MeshStandardMaterial({ color: 0xe4e1da, roughness: 0.9 }));
+    pl.position.set(cfg.object.position[0], cfg.object.position[1], cfg.object.position[2] + pd / 2);
+    pl.name = 'podstavek';
+    g.add(pl);
+    if (cfg.object.wallMount) holder.position.z += pd;
+  }
   if (sources.occluder) {
     const occ = makeOccluder(await loadGLB(sources.occluder));
     occ.name = 'maska';
