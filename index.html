@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="sl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>AR točka</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{ "imports": { "three": "./lib/three.module.js", "three/addons/": "./lib/addons/" } }</script>
+</head>
+<body class="viewer">
+<div id="ar"></div>
+
+<div id="hud">
+  <div id="status">Nalagam</div>
+  <button id="gear" aria-label="Nastavitve">⚙</button>
+</div>
+
+<div id="panel">
+  <label for="scale">Merilo prikaza</label>
+  <select id="scale">
+    <option value="1">1 : 1 (na lokaciji)</option>
+    <option value="0.2">1 : 5</option>
+    <option value="0.1">1 : 10</option>
+    <option value="0.05">1 : 20</option>
+    <option value="0.02">1 : 50</option>
+    <option value="0.01">1 : 100 (test na mizi)</option>
+  </select>
+  <label for="fov">Kot kamere: <span id="fovv"></span>°</label>
+  <input id="fov" type="range" min="35" max="85" step="1">
+  <div class="small">Če objekt ob obračanju telefona drsi po prostoru, spremeni kot in pritisni Uporabi.</div>
+  <label class="check"><input id="outline" type="checkbox"> Pokaži obris tarče</label>
+  <div class="row">
+    <button id="apply">Uporabi</button>
+    <button id="close" class="ghost">Zapri</button>
+  </div>
+</div>
+
+<div class="card" id="card"><div id="cardbody"><p>Nalagam</p></div></div>
+
+<script type="module" src="viewer.js"></script>
+</body>
+</html>

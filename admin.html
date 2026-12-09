@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="sl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AR točka · vnos</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{ "imports": { "three": "./lib/three.module.js", "three/addons/": "./lib/addons/" } }</script>
+</head>
+<body class="admin">
+<div id="form">
+  <h1>Vnos AR točke</h1>
+  <div class="small">Vse se zgodi v brskalniku. Rezultat je paket datotek, ki ga dodaš na stran.</div>
+
+  <h2>1 Lokacija</h2>
+  <label for="id">Oznaka (v naslovu strani, brez presledkov)</label>
+  <input id="id" type="text" value="lokacija">
+  <label for="name">Ime</label>
+  <input id="name" type="text" value="Nova lokacija">
+  <label for="description">Opis za obiskovalca</label>
+  <textarea id="description" rows="2"></textarea>
+  <label for="baseUrl">Naslov objavljene strani (za QR kodo)</label>
+  <input id="baseUrl" type="url">
+
+  <h2>2 Tarča (sidro v prostoru)</h2>
+  <label for="kind">Vrsta</label>
+  <select id="kind">
+    <option value="board">Tabla s QR kodo (ustvarim jo tukaj)</option>
+    <option value="photo">Fotografija fasade, stene ali murala</option>
+  </select>
+  <div id="photoBox" style="display:none">
+    <label for="photos">Fotografija, posneta naravnost od spredaj in obrezana na ravno površino. Več posnetkov istega izreza (jutro, popoldne, oblačno) izboljša prepoznavanje.</label>
+    <input id="photos" type="file" accept="image/*" multiple>
+  </div>
+  <div class="two">
+    <div><label for="widthM">Dejanska širina tarče (m)</label><input id="widthM" type="number" step="0.01" min="0.05" value="0.6"></div>
+    <div><label for="centerHeightM">Višina središča nad tlemi (m)</label><input id="centerHeightM" type="number" step="0.05" value="1.5"></div>
+  </div>
+  <div id="boardBox"><label for="seed">Vzorec table (številka)</label><input id="seed" type="number" step="1" value="7"></div>
+  <canvas id="thumb" class="thumb" width="1200" height="1200"></canvas>
+  <div class="small" id="reach"></div>
+
+  <h2>3 Objekt</h2>
+  <label for="model">3D model (GLB)</label>
+  <input id="model" type="file" accept=".glb,model/gltf-binary">
+  <div class="small" id="modelInfo">Model še ni izbran.</div>
+  <div class="two">
+    <div><label for="heightM">Višina objekta (m)</label><input id="heightM" type="number" step="0.1" min="0.01" value="3"></div>
+    <div><label for="rotationYDeg">Zasuk okoli navpičnice (°)</label><input id="rotationYDeg" type="number" step="5" value="0"></div>
+  </div>
+  <label>Položaj podnožja glede na središče tarče (m)</label>
+  <div class="three">
+    <div><label for="px" class="small">desno</label><input id="px" type="number" step="0.1" value="0"></div>
+    <div><label for="py" class="small">gor</label><input id="py" type="number" step="0.1" value="-1.5"></div>
+    <div><label for="pz" class="small">pred steno</label><input id="pz" type="number" step="0.1" value="2"></div>
+  </div>
+  <div class="actions"><button id="ground" class="ghost" type="button">Postavi na tla</button></div>
+  <label class="check"><input id="hideBehindWall" type="checkbox"> Stena zakriva, kar je za njo</label>
+  <label for="occluder">Maska terena in stavb (GLB, v metrih, izhodišče v središču tarče; neobvezno)</label>
+  <input id="occluder" type="file" accept=".glb,model/gltf-binary">
+
+  <h2>4 Izvoz</h2>
+  <div class="actions">
+    <button id="export" type="button">Pripravi paket</button>
+    <button id="reset" class="ghost" type="button">Počisti</button>
+  </div>
+  <div id="msg"></div>
+  <div class="small" style="margin-top:1em">Paket vsebuje mapo <code>locations/oznaka</code> in datoteko za tisk. Mapo dodaš na stran, oznako pa v <code>locations/index.json</code>.</div>
+</div>
+<div id="stage"><div id="legend">Oranžna figura je človek, 1,70 m. Mreža na tleh ima razmik 1 m.</div></div>
+<script type="module" src="admin.js"></script>
+</body>
+</html>

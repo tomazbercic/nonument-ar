@@ -1,0 +1,28 @@
+{
+  "id": "demo",
+  "name": "Demo: obeležje ob tabli",
+  "description": "Preizkusna točka. Abstraktno obeležje stoji desno od table.",
+  "hint": "tablo s QR kodo",
+  "target": {
+    "mind": "target.mind",
+    "image": "target.png",
+    "count": 1,
+    "widthM": 0.6,
+    "aspect": 1,
+    "px": 1200,
+    "centerHeightM": 1.5,
+    "kind": "board"
+  },
+  "object": {
+    "model": "model.glb",
+    "position": [
+      1.6,
+      -1.5,
+      1
+    ],
+    "rotationYDeg": -20,
+    "heightM": 4
+  },
+  "occluder": null,
+  "hideBehindWall": false
+}

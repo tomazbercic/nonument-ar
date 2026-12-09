@@ -1,0 +1,195 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { $, VERSION, loadConfig, buildContent, buildSurroundings, addLights, targetOutline, deviceQuaternion, holdMatrix } from './common.js';
+
+const qs = new URLSearchParams(location.search);
+const id = qs.get('id');
+const card = $('#card'), body = $('#cardbody'), statusEl = $('#status');
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const store = { get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+const api = (window.__ar = { state: 'init', version: VERSION });
+
+function fail(msg) {
+  card.style.display = 'flex';
+  body.innerHTML = `<h1>Ne gre</h1><p>${esc(msg)}</p><div class="row"><button onclick="location.reload()">Poskusi znova</button></div>`;
+  api.state = 'error'; api.error = msg;
+}
+
+async function listLocations() {
+  let items = [];
+  try { items = await (await fetch('locations/index.json', { cache: 'no-cache' })).json(); } catch {}
+  body.innerHTML = `<h1>AR točke</h1><p>Na lokaciji skeniraj QR kodo na tabli. Seznam objavljenih točk:</p>
+    <ul>${items.map((i) => `<li><a href="?id=${encodeURIComponent(i.id)}">${esc(i.name)}</a></li>`).join('') || '<li>Ni objavljenih točk.</li>'}</ul>
+    <p class="small"><a href="admin.html">Vnos nove točke</a> · različica ${VERSION}</p>`;
+  api.state = 'list';
+}
+
+function setStatus(state, cfg) {
+  if (api.state === state) return;
+  api.state = state;
+  statusEl.className = state;
+  statusEl.textContent = {
+    scan: `Usmeri kamero v ${cfg.hint}`,
+    track: 'Sidrano',
+    hold: 'Tarča ni v kadru. Stoj na mestu, položaj drži žiroskop.',
+    frozen: 'Tarča ni v kadru. Usmeri kamero nazaj vanjo.',
+  }[state] || state;
+}
+
+async function main() {
+  if (!id) return listLocations();
+  let cfg, base;
+  try { ({ cfg, base } = await loadConfig(id)); } catch (e) { return fail(e.message); }
+  document.title = cfg.name + ' · AR';
+  api.cfg = cfg;
+  body.innerHTML = `<h1>${esc(cfg.name)}</h1>
+    ${cfg.description ? `<p>${esc(cfg.description)}</p>` : ''}
+    <p>Dovoli uporabo kamere in gibanja, nato usmeri telefon v <strong>${esc(cfg.hint)}</strong>.</p>
+    <img src="${base + cfg.target.image}" alt="Tarča">
+    <div class="row"><button id="go">Začni</button><button id="pre" class="ghost">Predogled brez kamere</button></div>
+    <p class="small">Deluje v brskalniku, brez nameščanja. Različica ${VERSION}.</p>`;
+  $('#go').onclick = () => startAR(cfg, base).catch((e) => fail(e.message || String(e)));
+  $('#pre').onclick = () => startPreview(cfg, base).catch((e) => fail(e.message || String(e)));
+  api.state = 'ready';
+  if (qs.get('preview') === '1') $('#pre').click();
+  if (qs.get('auto') === '1') $('#go').click();
+}
+
+const sources = (cfg, base) => ({ model: base + cfg.object.model, occluder: cfg.occluder ? base + cfg.occluder : null });
+
+async function startAR(cfg, base) {
+  // Dovoljenje za senzorje gibanja mora biti zahtevano neposredno ob dotiku (iOS).
+  let motion = 'ni podprto';
+  if (typeof DeviceOrientationEvent !== 'undefined') {
+    if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+      try { motion = await DeviceOrientationEvent.requestPermission(); } catch { motion = 'denied'; }
+    } else motion = 'granted';
+  }
+  body.innerHTML = '<p>Nalagam model in zaganjam kamero</p>';
+
+  const portrait = innerHeight >= innerWidth;
+  const fovKey = 'ar.fov.' + (portrait ? 'p' : 'l');
+  const fov = Number(qs.get('fov') || store.get(fovKey, cfg.fovPortrait && portrait ? cfg.fovPortrait : portrait ? 62 : 48));
+  const k = Number(qs.get('scale') || store.get('ar.scale.' + cfg.id, 1));
+
+  const content = await buildContent(cfg, sources(cfg, base));
+  const unitsPerM = cfg.target.px / cfg.target.widthM;
+  window.MINDAR_FOVY = fov;
+  window.MINDAR_NEAR = Math.max(5, 0.03 * unitsPerM * Math.min(1, k * 5));
+  window.MINDAR_FAR = Math.max(1e5, (content.userData.reachM + 30) * unitsPerM * 2);
+
+  const { MindARThree } = await import('./lib/mindar-image-three.prod.js');
+  const mind = new MindARThree({
+    container: $('#ar'), imageTargetSrc: base + cfg.target.mind, maxTrack: 1,
+    uiLoading: 'no', uiScanning: 'no', uiError: 'no',
+    filterMinCF: 0.0005, filterBeta: 0.01, warmupTolerance: 3, missTolerance: 8,
+  });
+  const anchors = [];
+  for (let i = 0; i < (cfg.target.count || 1); i++) anchors.push(mind.addAnchor(i));
+
+  // world: koordinatni sistem tarce v enotah knjiznice (1 = sirina tarce); meters: isti sistem v metrih.
+  const world = new THREE.Group();
+  world.matrixAutoUpdate = false;
+  world.visible = false;
+  const meters = new THREE.Group();
+  meters.scale.setScalar(k / cfg.target.widthM);
+  meters.add(content);
+  const outline = targetOutline(cfg);
+  outline.scale.setScalar(1 / k);
+  outline.visible = store.get('ar.outline', '0') === '1';
+  meters.add(outline);
+  world.add(meters);
+  mind.scene.add(world);
+  addLights(mind.scene);
+
+  const devQ = new THREE.Quaternion(), lastQ = new THREE.Quaternion(), lastM = new THREE.Matrix4();
+  let haveQ = false, haveLast = false, lastHadQ = false;
+  const screenAngle = () => (screen.orientation && typeof screen.orientation.angle === 'number' ? screen.orientation.angle : Number(window.orientation) || 0);
+  if (motion === 'granted') {
+    window.addEventListener('deviceorientation', (e) => {
+      if (e.alpha == null || e.beta == null || e.gamma == null) return;
+      deviceQuaternion(devQ, e.alpha, e.beta, e.gamma, screenAngle());
+      haveQ = true;
+    });
+  }
+
+  try { await mind.start(); } catch { throw new Error('Kamera ni na voljo. Dovoli dostop do kamere v nastavitvah brskalnika in odpri stran prek HTTPS.'); }
+
+  card.style.display = 'none';
+  $('#hud').style.display = 'flex';
+  setStatus('scan', cfg);
+
+  mind.renderer.setAnimationLoop(() => {
+    const a = anchors.find((x) => x.visible);
+    if (a) {
+      world.matrix.copy(a.group.matrix);
+      lastM.copy(world.matrix);
+      lastHadQ = haveQ;
+      if (haveQ) lastQ.copy(devQ);
+      haveLast = true;
+      world.visible = true;
+      setStatus('track', cfg);
+    } else if (haveLast && haveQ && lastHadQ) {
+      holdMatrix(world.matrix, lastM, lastQ, devQ);
+      setStatus('hold', cfg);
+    } else if (haveLast) {
+      setStatus('frozen', cfg);
+    } else {
+      setStatus('scan', cfg);
+    }
+    world.matrixWorldNeedsUpdate = true;
+    mind.renderer.render(mind.scene, mind.camera);
+    api.frames = (api.frames || 0) + 1;
+  });
+  Object.assign(api, { mind, world, meters, content, motion, fov, scale: k });
+
+  // nastavitve
+  const panel = $('#panel'), fovEl = $('#fov'), scaleEl = $('#scale');
+  fovEl.value = fov; $('#fovv').textContent = fov;
+  fovEl.oninput = () => ($('#fovv').textContent = fovEl.value);
+  if (![...scaleEl.options].some((o) => Number(o.value) === k)) scaleEl.add(new Option(`1 : ${Math.round(1 / k)}`, k));
+  scaleEl.value = String(k);
+  $('#outline').checked = outline.visible;
+  $('#outline').onchange = (e) => { outline.visible = e.target.checked; store.set('ar.outline', outline.visible ? '1' : '0'); };
+  $('#gear').onclick = () => (panel.style.display = panel.style.display === 'block' ? 'none' : 'block');
+  $('#close').onclick = () => (panel.style.display = 'none');
+  $('#apply').onclick = () => {
+    store.set(fovKey, fovEl.value);
+    store.set('ar.scale.' + cfg.id, scaleEl.value);
+    const u = new URL(location.href);
+    u.searchParams.delete('fov'); u.searchParams.delete('scale');
+    location.href = u.toString();
+  };
+}
+
+async function startPreview(cfg, base) {
+  body.innerHTML = '<p>Nalagam model</p>';
+  const el = $('#ar');
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(devicePixelRatio);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  el.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xe9e6e0);
+  addLights(scene);
+  const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 5000);
+  const content = await buildContent(cfg, sources(cfg, base));
+  scene.add(content);
+  buildSurroundings(scene, cfg, base + cfg.target.image);
+  const reach = Math.max(content.userData.reachM, cfg.target.widthM * 3, 3);
+  camera.position.set(reach * 0.9, reach * 0.35, reach * 1.6);
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.target.copy(content.getObjectByName('objekt').position).multiplyScalar(0.5);
+  controls.update();
+  const resize = () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
+  addEventListener('resize', resize); resize();
+  renderer.setAnimationLoop(() => { renderer.render(scene, camera); api.frames = (api.frames || 0) + 1; });
+  card.style.display = 'none';
+  $('#hud').style.display = 'flex';
+  $('#gear').style.display = 'none';
+  statusEl.textContent = 'Predogled: tarča, tla in objekt. Vleci za vrtenje.';
+  api.state = 'preview';
+  Object.assign(api, { content, scene });
+}
+
+main();
