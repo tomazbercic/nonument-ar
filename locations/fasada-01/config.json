@@ -1,7 +1,7 @@
 {
   "id": "fasada-01",
   "name": "Fasada 01",
-  "description": "Preizkusna točka. Stoj tam, od koder je posneta fotografija vogala stavbe.",
+  "description": "Preizkusna točka. Objekt je pripet na veliko okno na desni strani vogala.",
   "hint": "vogal stavbe",
   "target": {
     "mind": "target.mind",
@@ -16,12 +16,12 @@
   "object": {
     "model": "model.glb",
     "position": [
-      0,
-      -12,
-      8.5
+      3.7,
+      -2.5,
+      0.2
     ],
     "rotationYDeg": 0,
-    "heightM": 12
+    "heightM": 5
   },
   "occluder": null,
   "hideBehindWall": false
