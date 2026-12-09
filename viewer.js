@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { $, VERSION, loadConfig, buildContent, buildSurroundings, addLights, targetOutline, deviceQuaternion, holdMatrix } from './common.js?v=0.7';
+import { $, VERSION, loadConfig, buildContent, buildSurroundings, addLights, targetOutline, deviceQuaternion, holdMatrix } from './common.js?v=0.8';
 
 const qs = new URLSearchParams(location.search);
 const id = qs.get('id');
@@ -121,7 +121,7 @@ async function startAR(cfg, base) {
   const mind = new MindARThree({
     container: $('#ar'), imageTargetSrc: base + cfg.target.mind, maxTrack: 1,
     uiLoading: 'no', uiScanning: 'no', uiError: 'no',
-    filterMinCF: 0.0005, filterBeta: 0.01, warmupTolerance: 3, missTolerance: 8,
+    filterMinCF: Number(qs.get('mincf') || 0.0001), filterBeta: Number(qs.get('beta') || 0.01), warmupTolerance: 3, missTolerance: 8,
   });
   const anchors = [];
   for (let i = 0; i < (cfg.target.count || 1); i++) anchors.push(mind.addAnchor(i));
