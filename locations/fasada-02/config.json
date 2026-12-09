@@ -44,7 +44,12 @@
         0.1359,
         0.6984
       ]
-    }
+    },
+    "colors": [
+      "#e3001b",
+      "#e6007e"
+    ],
+    "plinthColor": "#e6007e"
   },
   "occluder": null,
   "hideBehindWall": false,

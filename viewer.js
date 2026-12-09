@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { $, VERSION, loadConfig, buildContent, buildSurroundings, addLights, targetOutline, deviceQuaternion, holdMatrix } from './common.js?v=0.11';
+import { $, VERSION, loadConfig, buildContent, buildSurroundings, addLights, targetOutline, deviceQuaternion, holdMatrix } from './common.js?v=0.12';
 
 const qs = new URLSearchParams(location.search);
 const id = qs.get('id');

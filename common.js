@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-export const VERSION = '0.11';
+export const VERSION = '0.12';
 
 export const DEFAULTS = {
   id: 'lokacija',
@@ -88,13 +88,19 @@ export function wallOccluder(cfg) {
 export async function buildContent(cfg, sources) {
   const g = new THREE.Group();
   const model = await loadGLB(sources.model);
+  // colors: barve materialov modela po vrstnem redu (sRGB hex), npr. ["#e3001b", "#e6007e"].
+  if (Array.isArray(cfg.object.colors)) {
+    const mats = [];
+    model.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (!mats.includes(m)) mats.push(m); });
+    mats.forEach((m, i) => { const c = cfg.object.colors[i % cfg.object.colors.length]; if (c && m.color) { m.color.set(c).convertSRGBToLinear(); m.roughness = 0.6; } });
+  }
   const holder = fitModel(model, cfg.object);
   holder.name = 'objekt';
   g.add(holder);
   // plinth [sirina, visina, globina] v metrih: plosca na steni s srediscem v polozaju objekta (npr. cez okno).
   if (Array.isArray(cfg.object.plinth)) {
     const [pw, ph, pd] = cfg.object.plinth;
-    const pl = new THREE.Mesh(new THREE.BoxGeometry(pw, ph, pd), new THREE.MeshStandardMaterial({ color: 0xe4e1da, roughness: 0.9 }));
+    const pl = new THREE.Mesh(new THREE.BoxGeometry(pw, ph, pd), new THREE.MeshStandardMaterial({ color: new THREE.Color(cfg.object.plinthColor || '#e4e1da').convertSRGBToLinear(), roughness: 0.6 }));
     const out = new THREE.Vector3().fromArray(cfg.object.basis ? cfg.object.basis.out : [0, 0, 1]);
     pl.quaternion.copy(basisQuaternion(cfg.object));
     pl.position.fromArray(cfg.object.position).addScaledVector(out, pd / 2);
