@@ -1,0 +1,28 @@
+{
+  "id": "fasada-01",
+  "name": "Fasada 01",
+  "description": "Preizkusna točka. Stoj tam, od koder je posneta fotografija vogala stavbe.",
+  "hint": "vogal stavbe",
+  "target": {
+    "mind": "target.mind",
+    "image": "target.jpg",
+    "count": 1,
+    "widthM": 18.5,
+    "aspect": 0.591743119266055,
+    "px": 1090,
+    "centerHeightM": 12,
+    "kind": "photo"
+  },
+  "object": {
+    "model": "model.glb",
+    "position": [
+      0,
+      -12,
+      8.5
+    ],
+    "rotationYDeg": 0,
+    "heightM": 6
+  },
+  "occluder": null,
+  "hideBehindWall": false
+}
