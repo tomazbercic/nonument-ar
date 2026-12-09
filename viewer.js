@@ -57,14 +57,34 @@ async function main() {
 
 const sources = (cfg, base) => ({ model: base + cfg.object.model, occluder: cfg.occluder ? base + cfg.occluder : null });
 
+// Razlaga napake kamere v jeziku obiskovalca.
+function cameraHelp(e) {
+  const inApp = /FBAN|FBAV|Instagram|LinkedInApp|Line\/|; wv\)|GSA\//.test(navigator.userAgent);
+  const open = 'Odpri to povezavo v brskalniku Safari (iPhone) ali Chrome (Android): kopiraj naslov ali v meniju izberi »Odpri v brskalniku«.';
+  if (!window.isSecureContext) return 'Kamera deluje samo prek HTTPS. Naslov strani se mora začeti s https://.';
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return 'Ta brskalnik strani ne dovoli kamere. ' + open;
+  const n = e && e.name;
+  if (n === 'NotAllowedError' || n === 'SecurityError') return 'Dostop do kamere je zavrnjen ali ga brskalnik ni ponudil. '
+    + (inApp ? open : 'iPhone: Nastavitve → Aplikacije → Safari → Kamera → Vprašaj ali Dovoli; ali tapni »aA« v naslovni vrstici → Nastavitve spletnega mesta. Android: tapni ključavnico ob naslovu → Dovoljenja → Kamera. Če si stran odprl iz druge aplikacije, jo odpri neposredno v Safariju ali Chromu.');
+  if (n === 'NotFoundError' || n === 'OverconstrainedError') return 'Na tej napravi ni najdene kamere.';
+  if (n === 'NotReadableError' || n === 'AbortError') return 'Kamero trenutno uporablja druga aplikacija. Zapri jo in poskusi znova.';
+  return 'Kamera ni na voljo (' + (n || (e && e.message) || 'neznana napaka') + ').';
+}
+
 async function startAR(cfg, base) {
-  // Dovoljenje za senzorje gibanja mora biti zahtevano neposredno ob dotiku (iOS).
-  let motion = 'ni podprto';
+  // Oba poziva (kamera, gibanje) morata biti sprožena neposredno ob dotiku, pred vsakim čakanjem.
+  if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error(cameraHelp());
+  const camP = navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'environment' } }).then((s) => ({ s }), (e) => ({ e }));
+  let motP = Promise.resolve('ni podprto');
   if (typeof DeviceOrientationEvent !== 'undefined') {
-    if (typeof DeviceOrientationEvent.requestPermission === 'function') {
-      try { motion = await DeviceOrientationEvent.requestPermission(); } catch { motion = 'denied'; }
-    } else motion = 'granted';
+    motP = typeof DeviceOrientationEvent.requestPermission === 'function'
+      ? DeviceOrientationEvent.requestPermission().catch(() => 'denied') : Promise.resolve('granted');
   }
+  body.innerHTML = '<p>Čakam na dovoljenje za kamero. Če se vprašanje ne prikaže, stran odpri neposredno v Safariju ali Chromu.</p>';
+  const cam = await camP;
+  if (cam.e) throw new Error(cameraHelp(cam.e));
+  cam.s.getTracks().forEach((t) => t.stop());
+  const motion = await motP;
   body.innerHTML = '<p>Nalagam model in zaganjam kamero</p>';
 
   const portrait = innerHeight >= innerWidth;
@@ -113,7 +133,7 @@ async function startAR(cfg, base) {
     });
   }
 
-  try { await mind.start(); } catch { throw new Error('Kamera ni na voljo. Dovoli dostop do kamere v nastavitvah brskalnika in odpri stran prek HTTPS.'); }
+  try { await mind.start(); } catch (e) { throw new Error(cameraHelp(e)); }
 
   card.style.display = 'none';
   $('#hud').style.display = 'flex';
