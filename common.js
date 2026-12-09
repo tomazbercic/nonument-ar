@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-export const VERSION = '0.6';
+export const VERSION = '0.7';
 
 export const DEFAULTS = {
   id: 'lokacija',

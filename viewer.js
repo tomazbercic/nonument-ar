@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { $, VERSION, loadConfig, buildContent, buildSurroundings, addLights, targetOutline, deviceQuaternion, holdMatrix } from './common.js';
+import { $, VERSION, loadConfig, buildContent, buildSurroundings, addLights, targetOutline, deviceQuaternion, holdMatrix } from './common.js?v=0.7';
 
 const qs = new URLSearchParams(location.search);
 const id = qs.get('id');
@@ -9,9 +9,23 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 const store = { get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 const api = (window.__ar = { state: 'init', version: VERSION });
 
+// Izpis korakov na zaslon: na telefonu ni konzole, zato mora biti vidno, kje se zagon ustavi.
+const steps = [];
+const t0 = performance.now();
+function step(msg) {
+  steps.push(`${((performance.now() - t0) / 1000).toFixed(1)} s  ${msg}`);
+  api.steps = steps;
+  const el = document.getElementById('steps');
+  if (el) el.textContent = steps.join('\n');
+}
+const stepsBox = () => `<pre id="steps" class="small" style="white-space:pre-wrap;text-align:left">${esc(steps.join('\n'))}</pre>`;
+const within = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(what + ': ni odziva v ' + ms / 1000 + ' s.')), ms))]);
+addEventListener('error', (e) => step('NAPAKA: ' + (e.message || e.type) + (e.filename ? ' @ ' + e.filename.split('/').pop() + ':' + e.lineno : '')));
+addEventListener('unhandledrejection', (e) => step('NAPAKA: ' + ((e.reason && (e.reason.message || e.reason.name)) || e.reason)));
+
 function fail(msg) {
   card.style.display = 'flex';
-  body.innerHTML = `<h1>Ne gre</h1><p>${esc(msg)}</p><div class="row"><button onclick="location.reload()">Poskusi znova</button></div>`;
+  body.innerHTML = `<h1>Ne gre</h1><p>${esc(msg)}</p><div class="row"><button onclick="location.reload()">Poskusi znova</button></div>${stepsBox()}<p class="small">Različica ${VERSION}. ${esc(navigator.userAgent)}</p>`;
   api.state = 'error'; api.error = msg;
 }
 
@@ -73,6 +87,7 @@ function cameraHelp(e) {
 
 async function startAR(cfg, base) {
   // Oba poziva (kamera, gibanje) morata biti sprožena neposredno ob dotiku, pred vsakim čakanjem.
+  step('dotik Začni');
   if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error(cameraHelp());
   const camP = navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'environment' } }).then((s) => ({ s }), (e) => ({ e }));
   let motP = Promise.resolve('ni podprto');
@@ -80,25 +95,29 @@ async function startAR(cfg, base) {
     motP = typeof DeviceOrientationEvent.requestPermission === 'function'
       ? DeviceOrientationEvent.requestPermission().catch(() => 'denied') : Promise.resolve('granted');
   }
-  body.innerHTML = '<p>Čakam na dovoljenje za kamero. Če se vprašanje ne prikaže, stran odpri neposredno v Safariju ali Chromu.</p>';
+  body.innerHTML = '<p>Zaganjam. Če se vprašanje za kamero ne prikaže, stran odpri neposredno v Safariju ali Chromu.</p>' + stepsBox();
+  step('kamera: čakam na dovoljenje');
   const cam = await camP;
-  if (cam.e) throw new Error(cameraHelp(cam.e));
+  if (cam.e) { step('kamera: ' + cam.e.name + ' ' + (cam.e.message || '')); throw new Error(cameraHelp(cam.e)); }
+  step('kamera: dovoljena');
   cam.s.getTracks().forEach((t) => t.stop());
-  const motion = await motP;
-  body.innerHTML = '<p>Nalagam model in zaganjam kamero</p>';
+  const motion = await within(motP, 20000, 'Dovoljenje za gibanje').catch(() => 'ni odziva');
+  step('gibanje: ' + motion);
 
   const portrait = innerHeight >= innerWidth;
   const fovKey = 'ar.fov.' + (portrait ? 'p' : 'l');
   const fov = Number(qs.get('fov') || store.get(fovKey, cfg.fovPortrait && portrait ? cfg.fovPortrait : portrait ? 62 : 48));
   const k = Number(qs.get('scale') || store.get('ar.scale.' + cfg.id, 1));
 
-  const content = await buildContent(cfg, sources(cfg, base));
+  const content = await within(buildContent(cfg, sources(cfg, base)), 30000, 'Nalaganje modela');
+  step('model naložen');
   const unitsPerM = cfg.target.px / cfg.target.widthM;
   window.MINDAR_FOVY = fov;
   window.MINDAR_NEAR = Math.max(5, 0.03 * unitsPerM * Math.min(1, k * 5));
   window.MINDAR_FAR = Math.max(1e5, (content.userData.reachM + 30) * unitsPerM * 2);
 
-  const { MindARThree } = await import('./lib/mindar-image-three.prod.js');
+  const { MindARThree } = await within(import('./lib/mindar-image-three.prod.js'), 30000, 'Nalaganje knjižnice');
+  step('knjižnica naložena');
   const mind = new MindARThree({
     container: $('#ar'), imageTargetSrc: base + cfg.target.mind, maxTrack: 1,
     uiLoading: 'no', uiScanning: 'no', uiError: 'no',
@@ -133,7 +152,10 @@ async function startAR(cfg, base) {
     });
   }
 
-  try { await mind.start(); } catch (e) { throw new Error(cameraHelp(e)); }
+  step('zaganjam sledenje');
+  try { await within(mind.start(), 40000, 'Zagon kamere in sledenja'); }
+  catch (e) { step('zagon: ' + ((e && (e.name + ' ' + e.message)) || 'zavrnjen')); throw new Error(e && /ni odziva/.test(e.message) ? e.message : cameraHelp(e)); }
+  step('sledenje teče');
 
   card.style.display = 'none';
   $('#hud').style.display = 'flex';
