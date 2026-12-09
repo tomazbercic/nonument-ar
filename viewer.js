@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { $, VERSION, loadConfig, buildContent, buildSurroundings, addLights, targetOutline, deviceQuaternion, holdMatrix } from './common.js?v=0.9';
+import { $, VERSION, loadConfig, buildContent, buildSurroundings, addLights, targetOutline, deviceQuaternion, holdMatrix } from './common.js?v=0.10';
 
 const qs = new URLSearchParams(location.search);
 const id = qs.get('id');
@@ -161,10 +161,31 @@ async function startAR(cfg, base) {
   $('#hud').style.display = 'flex';
   setStatus('scan', cfg);
 
+  // Lastno umirjanje: majhne spremembe (tresenje prepoznave) se mocno gladijo, veliki premiki telefona sledijo hitro.
+  const smooth = Number(qs.get('smooth') ?? 1);
+  const sP = new THREE.Vector3(), sQ = new THREE.Quaternion(), sS = new THREE.Vector3();
+  const mP = new THREE.Vector3(), mQ = new THREE.Quaternion(), mS = new THREE.Vector3();
+  let haveS = false;
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  function smoothed(m) {
+    if (!(smooth > 0)) return m;
+    m.decompose(mP, mQ, mS);
+    if (!haveS) { sP.copy(mP); sQ.copy(mQ); sS.copy(mS); haveS = true; }
+    else {
+      const rel = sP.distanceTo(mP) / Math.max(1e-6, mP.length());
+      const ang = sQ.angleTo(mQ);
+      sP.lerp(mP, clamp(rel * 12 / smooth, 0.03 / smooth, 0.6));
+      sQ.slerp(mQ, clamp(ang * 2.5 / smooth, 0.03 / smooth, 0.6));
+      sS.copy(mS);
+    }
+    return m.compose(sP, sQ, sS);
+  }
+  const tmpM = new THREE.Matrix4();
+
   mind.renderer.setAnimationLoop(() => {
     const a = anchors.find((x) => x.visible);
     if (a) {
-      world.matrix.copy(a.group.matrix);
+      world.matrix.copy(smoothed(tmpM.copy(a.group.matrix)));
       lastM.copy(world.matrix);
       lastHadQ = haveQ;
       if (haveQ) lastQ.copy(devQ);
@@ -173,6 +194,7 @@ async function startAR(cfg, base) {
       setStatus('track', cfg);
     } else if (haveLast && haveQ && lastHadQ) {
       holdMatrix(world.matrix, lastM, lastQ, devQ);
+      haveS = false;
       setStatus('hold', cfg);
     } else if (haveLast) {
       setStatus('frozen', cfg);
