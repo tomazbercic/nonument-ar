@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { $, VERSION, loadConfig, buildContent, buildSurroundings, addLights, targetOutline, deviceQuaternion, holdMatrix } from './common.js?v=0.12';
+import { $, VERSION, loadConfig, buildContent, buildSurroundings, addLights, targetOutline, deviceQuaternion, holdMatrix } from './common.js?v=0.13';
 
 const qs = new URLSearchParams(location.search);
 const id = qs.get('id');
@@ -121,7 +121,7 @@ async function startAR(cfg, base) {
   const mind = new MindARThree({
     container: $('#ar'), imageTargetSrc: base + cfg.target.mind, maxTrack: 1,
     uiLoading: 'no', uiScanning: 'no', uiError: 'no',
-    filterMinCF: Number(qs.get('mincf') || 0.0001), filterBeta: Number(qs.get('beta') || 0.01), warmupTolerance: 3, missTolerance: 8,
+    filterMinCF: Number(qs.get('mincf') || 0.001), filterBeta: Number(qs.get('beta') || 10), warmupTolerance: 3, missTolerance: 8,
   });
   const anchors = [];
   for (let i = 0; i < (cfg.target.count || 1); i++) anchors.push(mind.addAnchor(i));
@@ -161,24 +161,65 @@ async function startAR(cfg, base) {
   $('#hud').style.display = 'flex';
   setStatus('scan', cfg);
 
-  // Lastno umirjanje: majhne spremembe (tresenje prepoznave) se mocno gladijo, veliki premiki telefona sledijo hitro.
+  // Zlivanje z ziroskopom: zasuk telefona pride iz ziroskopa (hiter, brez suma), prepoznava slike pa samo
+  // pocasi popravlja, kje v prostoru je tarca. Tarca na stavbi miruje, zato se njena lega v prostoru mocno gladi.
+  // Prepoznava zamuja za nekaj deset ms; zamik se oceni sam (tisti, pri katerem tarca v prostoru najbolj miruje).
+  // Brez ziroskopa ostane navadno glajenje. ?smooth=0 izklopi, ?lat=ms dolocen zamik.
   const smooth = Number(qs.get('smooth') ?? 1);
-  const sP = new THREE.Vector3(), sQ = new THREE.Quaternion(), sS = new THREE.Vector3();
-  const mP = new THREE.Vector3(), mQ = new THREE.Quaternion(), mS = new THREE.Vector3();
-  let haveS = false;
+  const fP = new THREE.Vector3(), fQ = new THREE.Quaternion(), fS = new THREE.Vector3(1, 1, 1);
+  const mP = new THREE.Vector3(), mQ = new THREE.Quaternion(), mS = new THREE.Vector3(), invQ = new THREE.Quaternion();
+  const dQ = new THREE.Quaternion(), cQ = new THREE.Quaternion(), lastMeas = new THREE.Matrix4();
+  let haveF = false, fusedMode = null;
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const hist = [];                                   // zadnje usmeritve ziroskopa: [cas ms, kvaternion]
+  const LAGS = qs.get('lat') != null ? [Number(qs.get('lat'))] : [0, 25, 50, 75, 100, 125, 150];
+  const lagStat = LAGS.map(() => ({ prev: null, ema: 0, n: 0 }));
+  let lagIdx = Math.min(2, LAGS.length - 1);
+  function gyroAt(out, tMs) {                        // usmeritev ziroskopa ob casu tMs (linearno med vzorcema)
+    if (!hist.length) return out.copy(devQ);
+    let i = hist.length - 1;
+    while (i > 0 && hist[i][0] > tMs) i--;
+    const a = hist[i], b = hist[Math.min(i + 1, hist.length - 1)];
+    const u = b[0] > a[0] ? clamp((tMs - a[0]) / (b[0] - a[0]), 0, 1) : 0;
+    return out.copy(a[1]).slerp(b[1], u);
+  }
   function smoothed(m) {
     if (!(smooth > 0)) return m;
-    m.decompose(mP, mQ, mS);
-    if (!haveS) { sP.copy(mP); sQ.copy(mQ); sS.copy(mS); haveS = true; }
-    else {
-      const rel = sP.distanceTo(mP) / Math.max(1e-6, mP.length());
-      const ang = sQ.angleTo(mQ);
-      sP.lerp(mP, clamp(rel * 12 / smooth, 0.03 / smooth, 0.6));
-      sQ.slerp(mQ, clamp(ang * 2.5 / smooth, 0.03 / smooth, 0.6));
-      sS.copy(mS);
+    const now = performance.now();
+    const mode = haveQ ? 'gyro' : 'plain';
+    if (mode !== fusedMode) { haveF = false; fusedMode = mode; }
+    if (haveQ) {
+      hist.push([now, devQ.clone()]);
+      while (hist.length > 2 && hist[0][0] < now - 400) hist.shift();
     }
-    return m.compose(sP, sQ, sS);
+    if (!haveF || !m.equals(lastMeas)) {              // nova meritev prepoznave
+      lastMeas.copy(m);
+      m.decompose(mP, mQ, mS);
+      fS.copy(mS);
+      if (haveQ) {
+        LAGS.forEach((lag, i) => {                    // ocena zamika
+          const st = lagStat[i];
+          cQ.copy(gyroAt(dQ, now - lag)).multiply(mQ);
+          if (st.prev) { const r = st.prev.angleTo(cQ); st.ema += (r * r - st.ema) * 0.01; st.n++; st.prev.slerp(cQ, 0.05); } else st.prev = cQ.clone();
+        });
+        if (lagStat[0].n > 150) lagIdx = lagStat.reduce((b, st, i) => (st.ema < lagStat[b].ema ? i : b), 0);
+        gyroAt(dQ, now - LAGS[lagIdx]);
+        mQ.premultiply(dQ); mP.applyQuaternion(dQ);   // lega tarce v prostoru ziroskopa
+      }
+      if (!haveF) { fP.copy(mP); fQ.copy(mQ); haveF = true; }
+      else {
+        const rel = fP.distanceTo(mP) / Math.max(1e-6, mP.length());
+        const ang = fQ.angleTo(mQ);
+        const k = haveQ
+          ? clamp(0.5 * Math.pow(Math.max(rel / 0.06, ang / 0.2), 2) / smooth, 0.05 / smooth, 0.6)
+          : clamp(Math.max(rel * 10, ang * 2) / smooth, 0.08 / smooth, 0.6);
+        fP.lerp(mP, k); fQ.slerp(mQ, k);              // ista utez za polozaj in zasuk
+      }
+      api.lagMs = LAGS[lagIdx];
+    }
+    if (!haveQ) return m.compose(fP, fQ, fS);
+    invQ.copy(devQ).invert();
+    return m.compose(mP.copy(fP).applyQuaternion(invQ), mQ.copy(invQ).multiply(fQ), fS);
   }
   const tmpM = new THREE.Matrix4();
 
@@ -194,7 +235,6 @@ async function startAR(cfg, base) {
       setStatus('track', cfg);
     } else if (haveLast && haveQ && lastHadQ) {
       holdMatrix(world.matrix, lastM, lastQ, devQ);
-      haveS = false;
       setStatus('hold', cfg);
     } else if (haveLast) {
       setStatus('frozen', cfg);
